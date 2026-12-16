@@ -44,5 +44,5 @@ operator.
 - CSP, nosniff, frame deny, referrer-policy and permissions-policy headers.
 - Sandboxed path handling for skill files and static assets.
 
-For deployment hardening, see the [README](README.md) and
-[deployment audit](doc/验收/MemoryBridge-部署前审计.md).
+For deployment hardening, see the [README](README.md) and the
+[acceptance and audit record](doc/验收/MemoryBridge-验收与审计记录-2026-12-16.md).

@@ -41,7 +41,7 @@ def seed(service: AgentSyncService) -> dict:
         topic="decision.storage",
         scope="project",
         project_id=project["id"],
-        rationale="课程 MVP 是单用户、要求零外部依赖、可离线拷贝和演示。",
+        rationale="当前版本是单用户、自部署，要求零外部依赖、可离线拷贝和演示。",
         conditions="适用于当前 demo/单用户、低并发场景；多用户或高并发需要重新评估 Postgres。",
         confidence=0.92,
         source="seed",
@@ -77,8 +77,8 @@ def seed(service: AgentSyncService) -> dict:
         topic="fact.stack",
         scope="project",
         project_id=project["id"],
-        rationale="课程环境需要离线可跑、可直接拷贝数据库。",
-        conditions="当前 MVP 阶段；接入向量检索或多人协作后可能增加依赖。",
+        rationale="部署环境需要离线可跑、可直接拷贝数据库。",
+        conditions="当前单用户、SQLite 单文件场景；多人协作时重新评估存储方案。",
         confidence=0.92,
         source="seed",
     )
@@ -102,10 +102,10 @@ def seed(service: AgentSyncService) -> dict:
         content=(
             "# ADR-001 本地优先\n\n"
             "## 决策\n\n"
-            "MVP 使用 SQLite 单文件存储，Python 标准库实现 MCP stdio 服务；"
+            "当前版本使用 SQLite 单文件存储，Python 标准库实现 MCP stdio 服务；"
             "不引入外部数据库与向量服务，保证单机可跑、可拷贝、可离线演示。\n\n"
             "## 代价\n\n"
-            "跨设备实时同步尚未实现；先用导出/导入和共享数据库文件过渡。\n"
+            "多设备通过本地 stdio proxy 连接同一个 Hub；迁移使用导出/导入。\n"
         ),
         project_id=project["id"],
     )

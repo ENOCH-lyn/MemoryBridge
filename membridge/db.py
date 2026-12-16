@@ -1,6 +1,6 @@
 """SQLite storage for MemoryBridge.
 
-Deliberately dependency-free: the MVP should run with a stock Python 3.11+
+Deliberately dependency-free: the service should run with a stock Python 3.11+
 interpreter.  All timestamps are UTC ISO-8601 strings so that the same database
 can be copied between machines without timezone surprises.
 """

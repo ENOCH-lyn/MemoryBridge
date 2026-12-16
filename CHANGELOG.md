@@ -17,8 +17,16 @@ All notable changes to MemoryBridge are documented here. The format follows
   image), contribution and security guides, changelog, issue/PR templates.
 - Static assets are served with a cache header instead of `no-store`.
 
+### Documentation
+
+- Rewrote the product requirements, architecture, ADR and implementation docs
+  against the 0.4.1 implementation; removed obsolete planning snapshots and
+  marked earlier research as historical background.
+
 ### Fixed
 
+- Web admin sessions can now read/update/delete memory and skill records that
+  appear in the all-projects console list; API tokens keep agent scope.
 - Project keys stay stable for Windows-style paths on non-Windows hubs
   (trailing backslash no longer creates a second project).
 - `pyproject.toml` version now matches `membridge.__version__`.

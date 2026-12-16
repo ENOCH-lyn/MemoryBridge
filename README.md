@@ -2,9 +2,9 @@
 
 忆桥是一个**自部署的 Agent 身份 / 记忆 / 能力同步器**：任何支持 MCP 的客户端，只要连上同一个 MemoryBridge，agent 在每次新会话先 `agent_bootstrap`，就能拿回同一份人格、全局指令、项目上下文、记忆、文档和技能。
 
-> **当前状态：AI 可直接维护，UI 也可编辑的 MVP（MCP stdio + HTTP Hub + Material 3 控制台 + 文件夹技能 + 账号鉴权 + 混合检索）**。
-> agent 可通过 MCP 直接写入；UI 也能新建/编辑/删除记忆、文档、技能和身份。没有候选队列、没有人工审批。
-> 0.4.0 起 bootstrap 与检索返回瘦身：默认 ≈1.5k token 的上下文包，细节用 `memory_get` 单条取；op log/冲突合并仍是下一阶段。
+> **当前版本 0.4.1：AI 可直接维护，UI 也可编辑（MCP stdio + HTTP Hub + Material 3 控制台 + 文件夹技能 + 账号鉴权 + 混合检索）**。
+> agent 可通过 MCP 直接写入；UI 也能新建/编辑/删除记忆、文档、技能和身份。
+> bootstrap 与检索返回保持紧凑：默认 ≈1.5k token 的上下文包，细节用 `memory_get` 单条取。
 
 ## 现在能做到什么
 
@@ -178,7 +178,7 @@ $env:MEMBRIDGE_TOKEN = "change-me-to-a-long-random-token"
 python -m membridge serve --remote http://HUB_IP:8787 --token $env:MEMBRIDGE_TOKEN --project .
 ```
 
-**git 只同步项目身份，不同步记忆。** 同一仓库的 `origin` 会让两台电脑在同一个 Hub 上落到同一个 project key；但记忆/文档/技能存在 Hub 的 SQLite/`data/skills`，不在 git 里。两台电脑各自跑本地 Hub = 两套数据库，不会自动合并；必须都连同一个 Hub（或迁移/导出导入 DB）。当前也没有离线写入后的 op log 合并。
+**git 只同步项目身份，不同步记忆。** 同一仓库的 `origin` 会让两台电脑在同一个 Hub 上落到同一个 project key；但记忆/文档/技能存在 Hub 的 SQLite/`data/skills`，不在 git 里。两台电脑各自跑本地 Hub = 两套数据库，不会自动合并；必须都连同一个 Hub（或迁移/导出导入 DB）。
 
 ## 记忆是怎么注入的
 
@@ -239,7 +239,7 @@ MCP 配置（设备 B）：
 - Hub 提供 `GET /`（Web 控制台）、`POST /rpc`、`GET /health`、`GET /export`、`/login`、`/tokens`；除首页/健康检查外，UI 用登录会话，MCP 用 API token 或静态 `MEMBRIDGE_TOKEN`。
 - 跨公网建议放在 Tailscale / Cloudflare Tunnel / Caddy TLS 之后，不要直接裸奔 `0.0.0.0:8787`。
 - 项目 id 不再按绝对路径哈希：有 `origin` remote 时用 remote（如 `git:github.com/enoch-lyn/memorybridge`），否则用目录名；同一仓库在不同电脑上会落到同一个 project。
-- 当前是“中心数据库”，没有 op log/冲突副本；并发写同一记忆时仍是最后写入生效。下一阶段做增量同步与冲突队列。
+- Hub 使用中心 SQLite；多个设备连接同一个 Hub 读写；同一记忆的并发写入按最后写入生效。
 
 ## 本地部署
 
@@ -256,7 +256,7 @@ admin / admin
 
 首次登录会强制改密；改密后重新建立会话。控制台默认「全部项目」，顶部可按「全部 / 仅全局 / 具体项目」筛选；不再需要手填项目路径。数据库在 `data/membridge-local.db`，删除即可重置。
 
-内容既可由 agent 在你说出持久要求时通过 MCP 直接写入，也可以在这个控制台里新建/编辑/删除；UI 不再是只读。
+内容既可由 agent 在你说出持久要求时通过 MCP 直接写入，也可以在这个控制台里新建/编辑/删除。
 
 ## Web 控制台
 
@@ -347,9 +347,7 @@ docker compose -f compose.public.yaml up -d --build
 - 忘记密码：停 Hub 后用 `membridge --db ... user set-password --username admin` 重置（交互输入，不进 shell 历史）。
 - 备份：停 Hub 后复制 `data/membridge.db` 和 `data/skills/`；或登录后下载 `/export` JSON（包含技能文件）。SQLite 运行中直接拷贝可能不一致。
 - 静态 `MEMBRIDGE_TOKEN` 仍可选，公网建议不用，改用 API token。
-- 单端口、单点 SQLite；公网多实例/高并发仍需 op log/TLS 账号体系升级。
-
-> 注意：当前 MCP 走本地 stdio proxy，不是原生 MCP streamable HTTP；因此不需要第二个入站端口。若未来直接暴露 HTTP MCP，应在同一 Caddy 端口下增加 `/mcp` 路由和独立鉴权。
+- Hub 是单点 SQLite；反向代理负责 TLS 与公网入口。当前 MCP 通过本地 stdio proxy 接入，不需要第二个入站端口。
 
 ## CLI
 
@@ -424,15 +422,14 @@ tests/
 - **MemOS**：L1 trace / L2 policy / L3 world model / Skill → 后续技能晋升的参考。
 - **官方 MCP Memory Server**：“每次开始先 Remembering…” → 证明 bootstrap 目前多靠客户端提示词；本项目用 Gate 把它变成服务端约束。
 
-## 当前限制（下一阶段）
+## 设计取舍与范围
 
-- **远程是 proxy + Hub**：本地 MCP proxy 连 HTTP Hub，不是原生 MCP streamable HTTP；Hub 是中心 SQLite 单点。
-- **Hub 安全**：支持账号登录会话、每设备 API token、静态服务 token、登录限速与基础安全响应头；TLS 由 Caddy / Cloudflare Tunnel / Tailscale 等反向代理终止。公网部署请设置 `MEMBRIDGE_COOKIE_SECURE=1`、`MEMBRIDGE_TRUST_PROXY=1`，并立即修改默认 admin 密码。
-- **没有服务端 LLM 抽取**：这是设计选择；AI 客户端自己判断何时调用 `memory_write`，服务端只校验 topic/scope/rationale/conditions。
-- **没有候选/批准**：这是设计选择，不是缺失；写入直接 active，靠 topic + scope + rationale + conditions + audit 保证可治理。
-- **向量检索已接（0.3.0）**：SQLite FTS5（BM25）+ model2vec 语义向量，分数融合后按显著度调制；没有本地模型时回退 hash 向量（等同纯词法），`status.embedder` 可确认当前实际走的哪一档。
-- **没有 op log / 字段级冲突**：软删除有墓碑，但 Hub 模式下并发写同一记忆是最后写入生效；导入是 `INSERT OR IGNORE`。
-- **技能晋升未做审核 UI**：文件夹安装/读取已做，candidate → validated 的晋升仍靠 CLI/工具。
+- **中心 Hub + 本地 stdio proxy**：MCP 客户端在本地启动 proxy，连同一个 HTTP Hub；Hub 默认只监听本机，由反向代理终止 TLS。
+- **账号与 token**：Web 使用登录会话，MCP 使用每设备 API token（兼容静态 `MEMBRIDGE_TOKEN`）；支持登录限速、安全响应头和路径安全校验。公网部署请设置 `MEMBRIDGE_COOKIE_SECURE=1`、`MEMBRIDGE_TRUST_PROXY=1`，并立即修改默认 admin 密码。
+- **写入模型**：AI 客户端主动调用 `memory_write`、`doc_add`、`skill_install`、`identity_update`；服务端只做校验、存储、检索与审计，不调用 LLM 做抽取，也没有候选/审批队列。
+- **检索**：SQLite FTS5（BM25）+ 可选 model2vec 语义向量；没有语义模型时回退 hash 向量；`status.embedder` 可确认当前实现。
+- **版本与备份**：记忆保留 revision 历史并支持 `as_of`/回滚；SQLite 在线备份默认保留 14 份；技能文件随数据目录备份或通过 `export` 导出。
+- **当前版本范围**：单用户、自部署、中心 SQLite；多租户/团队 ACL、端到端加密、离线 op log/CRDT、外部 PostgreSQL/Redis/对象存储和图数据库不在当前范围内。
 
 ## 测试与开发
 
@@ -446,21 +443,22 @@ ruff check .
 python -m build
 ```
 
-当前 73 个测试覆盖：bootstrap、Gate、中文检索、项目隔离、项目 key（路径/ git remote/标记文件）、项目软删除、context 失效、猫娘人格、文档/文件夹技能、反馈、导出导入、MCP initialize/tools/bootstrap、跨进程复用 context、HTTP Hub、RemoteService、MCP proxy、鉴权、远程 memory_write、Web UI/health、文件夹技能/路径安全、memory_write 直接 active/topic upsert/scope/rationale、identity_update/audit、project_list/跨项目搜索/global 注入、文档跨项目、默认 admin 强制改密/会话/API token/用户名修改/静态 token 兼容、注入预算与紧凑行（id/topic/type/content/age_days）、`include` 可选段、`memory_get` 及其 scope、检索 `strength` 三态与 `min_score`、`detail=full`、列表与搜索分页、静态资源缓存与版本响应头。
+当前 75 个测试覆盖：bootstrap、Gate、中文检索、项目隔离、项目 key（路径/ git remote/标记文件）、项目软删除、context 失效、猫娘人格、文档/文件夹技能、反馈、导出导入、MCP initialize/tools/bootstrap、跨进程复用 context、HTTP Hub、RemoteService、MCP proxy、鉴权、远程 memory_write、Web UI/health、文件夹技能/路径安全、memory_write 直接 active/topic upsert/scope/rationale、identity_update/audit、project_list/跨项目搜索/global 注入、文档跨项目、管理员跨项目 memory/skill 操作、默认 admin 强制改密/会话/API token/用户名修改/静态 token 兼容、注入预算与紧凑行（id/topic/type/content/age_days）、`include` 可选段、`memory_get` 及其 scope、检索 `strength` 三态与 `min_score`、`detail=full`、列表与搜索分页、静态资源缓存与版本响应头。
 
 GitHub Actions 在 Python 3.11–3.13 上运行测试、Ruff、构建发行包和 Docker 镜像。详见 [CONTRIBUTING.md](CONTRIBUTING.md)、[SECURITY.md](SECURITY.md) 和 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 文档
 
 - [产品需求文档](doc/需求/MemoryBridge-产品需求文档.md)
-- [调研与可行性](doc/调研/MemoryBridge-调研与可行性.md)
-- [开源复用调研](doc/调研/MemoryBridge-开源复用调研.md)
+- [调研与可行性（2026-10 背景）](doc/调研/MemoryBridge-调研与可行性.md)
+- [开源复用调研（2026-10 背景）](doc/调研/MemoryBridge-开源复用调研.md)
 - [架构概览](doc/架构/MemoryBridge-架构概览.md)
 - [ADR 架构决策](doc/架构/MemoryBridge-ADR架构决策文档.md)
-- [MVP 实现说明](doc/设计/MemoryBridge-MVP实现.md)
-- [12 周实施计划](doc/计划/MemoryBridge-12周实施计划.md)
+- [实现说明](doc/设计/MemoryBridge-实现说明.md)
+- [检索与遗忘](doc/设计/MemoryBridge-检索与遗忘.md)
+- [版本历史与备份](doc/设计/MemoryBridge-版本历史与备份.md)
 - [文档索引](doc/README.md)
-- [开源项目审计 2026-12-16](doc/验收/MemoryBridge-开源项目审计-2026-12-16.md)
+- [验收与审计记录 2026-12-16](doc/验收/MemoryBridge-验收与审计记录-2026-12-16.md)
 - [贡献指南](CONTRIBUTING.md)
 - [安全策略](SECURITY.md)
 - [变更日志](CHANGELOG.md)

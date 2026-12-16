@@ -2,7 +2,7 @@
 
 Design goals
 ------------
-* **Dependency-free by default.**  The MVP must keep running on a stock
+* **Dependency-free by default.**  The service keeps running on a stock
   Python 3.11+ interpreter with no wheels, so the default embedder is a
   deterministic feature-hashing vectoriser (words + CJK bigrams + char
   trigrams).  That is a real vector space (TF-IDF-ish cosine), not a
