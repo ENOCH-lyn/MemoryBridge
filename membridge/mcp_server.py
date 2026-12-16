@@ -115,6 +115,7 @@ TOOLS: list[dict[str, Any]] = [
                 "project_id": {"type": "string"},
                 "scope": {"type": "string", "enum": ["auto", "project", "global", "all"]},
                 "k": {"type": "integer", "minimum": 1, "maximum": 50},
+                "offset": {"type": "integer", "minimum": 0},
                 "min_score": {"type": "number", "description": "Drop hits below this fused score (0-2)."},
                 "detail": {
                     "type": "string",
@@ -217,7 +218,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "audit_list",
         "title": "Recent activity",
         "description": "Read-only recent memory/document/skill/identity writes (the UI activity view).",
-        "inputSchema": _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 200}}),
+        "inputSchema": _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}),
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
     {
@@ -231,6 +232,7 @@ TOOLS: list[dict[str, Any]] = [
                 "scope": {"type": "string", "enum": ["auto", "project", "global", "all"]},
                 "status": {"type": "string", "enum": ["active", "candidate", "rejected", "deleted", "all"]},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+                "offset": {"type": "integer", "minimum": 0},
             },
             ["context_version"],
         ),
@@ -384,7 +386,7 @@ TOOLS: list[dict[str, Any]] = [
         "title": "List documents",
         "description": "List documents. scope=auto (current project + global), project, global, or all. Requires bootstrap.",
         "inputSchema": _schema(
-            {"context_version": CTX, "project_id": {"type": "string"}, "scope": {"type": "string", "enum": ["auto", "project", "global", "all"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}},
+            {"context_version": CTX, "project_id": {"type": "string"}, "scope": {"type": "string", "enum": ["auto", "project", "global", "all"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}},
             ["context_version"],
         ),
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": False},
@@ -416,7 +418,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "skill_list",
         "title": "List skills",
         "description": "List folder-shaped skills. scope=auto (current project + global), project, global, or all. Requires bootstrap.",
-        "inputSchema": _schema({"context_version": CTX, "project_id": {"type": "string"}, "scope": {"type": "string", "enum": ["auto", "project", "global", "all"]}, "query": {"type": "string"}}, ["context_version"]),
+        "inputSchema": _schema({"context_version": CTX, "project_id": {"type": "string"}, "scope": {"type": "string", "enum": ["auto", "project", "global", "all"]}, "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}, ["context_version"]),
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": False},
     },
     {
@@ -569,7 +571,7 @@ def dispatch(service: AgentSyncService, name: str, args: dict[str, Any], default
     if name == "agent_status":
         return _ok(service.status())
     if name == "audit_list":
-        return _ok(service.audit_list(int(args.get("limit", 50))))
+        return _ok(service.audit_list(int(args.get("limit", 50)), offset=int(args.get("offset", 0))))
 
     ctx = args.get("context_version")
     if name == "memory_write":
@@ -610,6 +612,7 @@ def dispatch(service: AgentSyncService, name: str, args: dict[str, Any], default
                 project_id=args.get("project_id"),
                 scope=args.get("scope", "auto"),
                 k=int(args.get("k", 8)),
+                offset=int(args.get("offset", 0)),
                 as_of=args.get("as_of"),
                 min_score=args.get("min_score"),
                 detail=args.get("detail", "compact"),
@@ -643,6 +646,7 @@ def dispatch(service: AgentSyncService, name: str, args: dict[str, Any], default
                 scope=args.get("scope", "auto"),
                 status=args.get("status", "active"),
                 limit=int(args.get("limit", 50)),
+                offset=int(args.get("offset", 0)),
             )
         )
     if name == "memory_update":
@@ -713,6 +717,7 @@ def dispatch(service: AgentSyncService, name: str, args: dict[str, Any], default
                 project_id=args.get("project_id"),
                 scope=args.get("scope", "auto"),
                 limit=int(args.get("limit", 100)),
+                offset=int(args.get("offset", 0)),
             )
         )
     if name == "doc_read":
@@ -730,7 +735,7 @@ def dispatch(service: AgentSyncService, name: str, args: dict[str, Any], default
     if name == "doc_delete":
         return _ok(service.doc_delete(ctx, args["document_id"]))
     if name == "skill_list":
-        return _ok(service.skill_list(ctx, project_id=args.get("project_id"), scope=args.get("scope", "auto"), query=args.get("query")))
+        return _ok(service.skill_list(ctx, project_id=args.get("project_id"), scope=args.get("scope", "auto"), query=args.get("query"), limit=int(args["limit"]) if args.get("limit") is not None else None, offset=int(args.get("offset", 0))))
     if name == "skill_get":
         return _ok(service.skill_get(ctx, args["skill_id"]))
     if name == "skill_add":

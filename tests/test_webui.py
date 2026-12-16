@@ -36,6 +36,9 @@ class WebUITest(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertIn("忆桥", body)
             self.assertIn("/rpc", body)
+            self.assertIn("加载更多", body)
+            self.assertIn("loadCodeMirror", body)
+            self.assertNotIn('<script src="/static/codemirror', body)
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=5) as response:
             data = json.loads(response.read().decode("utf-8"))
             self.assertTrue(data["ok"])

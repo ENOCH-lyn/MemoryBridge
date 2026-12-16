@@ -1396,6 +1396,7 @@ class AgentSyncService:
         project_id: str | None = None,
         scope: str = "auto",
         k: int = 8,
+        offset: int = 0,
         touch: bool = True,
         as_of: str | None = None,
         min_score: float | None = None,
@@ -1522,14 +1523,19 @@ class AgentSyncService:
                 )
             )
         scored.sort(key=lambda item: item[0], reverse=True)
-
-        items: list[dict[str, Any]] = []
-        top = scored[: max(1, min(int(k), 50))]
-        if min_score is not None:
-            top = [entry for entry in top if entry[0] >= float(min_score)]
         if detail not in {"compact", "full"}:
             raise ValueError("detail must be compact or full")
-        for score, row, _breakdown in top:
+
+        limit = max(1, min(int(k), 50))
+        offset = max(0, int(offset))
+        eligible = scored
+        if min_score is not None:
+            cutoff = float(min_score)
+            eligible = [entry for entry in scored if entry[0] >= cutoff]
+        total = len(eligible)
+        page = eligible[offset : offset + limit]
+        items: list[dict[str, Any]] = []
+        for score, row, _breakdown in page:
             project = project_map.get(row["project_id"])
             if detail == "full":
                 # The web console renders rationale/conditions/scope, so it asks
@@ -1573,11 +1579,15 @@ class AgentSyncService:
             "query": query,
             "scope": scope,
             "count": len(items),
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(items) < total,
             "strength": "none",
             "items": items,
         }
         if items:
-            top_score = items[0]["score"]
+            top_score = eligible[0][0]
             try:
                 weak_below = float(os.environ.get("MEMBRIDGE_SEARCH_WEAK_SCORE", "0.5"))
             except ValueError:
@@ -1603,6 +1613,7 @@ class AgentSyncService:
         scope: str = "auto",
         status: str = "active",
         limit: int = 50,
+        offset: int = 0,
     ) -> dict[str, Any]:
         session = self.validate_context(context_version)
         if status not in {"active", "candidate", "rejected", "deleted", "all"}:
@@ -1610,6 +1621,8 @@ class AgentSyncService:
         if scope not in {"auto", "project", "global", "all"}:
             raise ValueError("scope must be auto, project, global or all")
         selected = project_id if project_id is not None else session["project_id"]
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
         status_clause = "" if status == "all" else "status = ? AND "
         params: list[Any] = [] if status == "all" else [status]
         if scope == "global":
@@ -1620,10 +1633,15 @@ class AgentSyncService:
             project_clause, project_params = "project_id IS ?", [selected]
         else:
             project_clause, project_params = "(project_id IS ? OR project_id IS NULL)", [selected]
+        where = f"{status_clause}{project_clause}"
+        where_params = (*params, *project_params)
+        total = int(
+            self.conn.execute(f"SELECT COUNT(*) AS n FROM memories WHERE {where}", where_params).fetchone()["n"]
+        )
         rows = self.conn.execute(
-            f"SELECT * FROM memories WHERE {status_clause}{project_clause} "
-            "ORDER BY updated_at DESC LIMIT ?",
-            (*params, *project_params, max(1, min(limit, 200))),
+            f"SELECT * FROM memories WHERE {where} "
+            "ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
+            (*where_params, limit, offset),
         ).fetchall()
         project_map = {row["id"]: self._project_dict(row) for row in self.conn.execute("SELECT * FROM projects").fetchall()}
         items = []
@@ -1633,7 +1651,16 @@ class AgentSyncService:
             item["project_key"] = project["key"] if project else "global"
             item["project_name"] = project["name"] if project else "global"
             items.append(item)
-        return {"items": items, "count": len(items), "status": status, "scope": scope}
+        return {
+            "items": items,
+            "count": len(items),
+            "status": status,
+            "scope": scope,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(items) < total,
+        }
 
     def memory_feedback(
         self,
@@ -2049,28 +2076,31 @@ class AgentSyncService:
         project_id: str | None = None,
         scope: str = "auto",
         limit: int = 100,
+        offset: int = 0,
     ) -> dict[str, Any]:
         session = self.validate_context(context_version)
         if scope not in {"auto", "project", "global", "all"}:
             raise ValueError("scope must be auto, project, global or all")
         selected = project_id if project_id is not None else session["project_id"]
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
         if scope == "all":
-            rows = self.conn.execute("SELECT * FROM documents ORDER BY updated_at DESC LIMIT ?", (max(1, min(limit, 200)),)).fetchall()
+            where, where_params = "1 = 1", []
         elif scope == "global":
-            rows = self.conn.execute("SELECT * FROM documents WHERE project_id IS NULL ORDER BY updated_at DESC LIMIT ?", (max(1, min(limit, 200)),)).fetchall()
+            where, where_params = "project_id IS NULL", []
         elif scope == "project":
-            rows = self.conn.execute("SELECT * FROM documents WHERE project_id = ? ORDER BY updated_at DESC LIMIT ?", (selected, max(1, min(limit, 200)))).fetchall()
+            where, where_params = "project_id = ?", [selected]
         elif selected:
-            rows = self.conn.execute(
-                "SELECT * FROM documents WHERE project_id = ? OR project_id IS NULL "
-                "ORDER BY updated_at DESC LIMIT ?",
-                (selected, max(1, min(limit, 200))),
-            ).fetchall()
+            where, where_params = "(project_id = ? OR project_id IS NULL)", [selected]
         else:
-            rows = self.conn.execute(
-                "SELECT * FROM documents WHERE project_id IS NULL ORDER BY updated_at DESC LIMIT ?",
-                (max(1, min(limit, 200)),),
-            ).fetchall()
+            where, where_params = "project_id IS NULL", []
+        total = int(
+            self.conn.execute(f"SELECT COUNT(*) AS n FROM documents WHERE {where}", where_params).fetchone()["n"]
+        )
+        rows = self.conn.execute(
+            f"SELECT * FROM documents WHERE {where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
+            (*where_params, limit, offset),
+        ).fetchall()
         items = []
         for row in rows:
             preview = (row["content"] or "").replace("\n", " ")[:160]
@@ -2084,7 +2114,15 @@ class AgentSyncService:
                     "preview": preview,
                 }
             )
-        return {"items": items, "count": len(items), "scope": scope}
+        return {
+            "items": items,
+            "count": len(items),
+            "scope": scope,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(items) < total,
+        }
 
     def doc_read(self, context_version: str, document_id: str, *, scope: str = "auto") -> dict[str, Any]:
         session = self.validate_context(context_version)
@@ -2378,6 +2416,8 @@ class AgentSyncService:
         project_id: str | None = None,
         scope: str = "auto",
         query: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
     ) -> dict[str, Any]:
         session = self.validate_context(context_version)
         if scope not in {"auto", "project", "global", "all"}:
@@ -2401,7 +2441,20 @@ class AgentSyncService:
                 if _score(query, text, updated_at=row["updated_at"], item_type="procedure") <= 0:
                     continue
             items.append(self._skill_dict(row))
-        return {"items": items, "count": len(items), "scope": scope}
+        total = len(items)
+        offset = max(0, int(offset))
+        if limit is not None:
+            limit = max(1, min(int(limit), 200))
+        page_items = items[offset:] if limit is None else items[offset : offset + limit]
+        return {
+            "items": page_items,
+            "count": len(page_items),
+            "scope": scope,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(page_items) < total,
+        }
 
     def skill_get(self, context_version: str, skill_id: str) -> dict[str, Any]:
         session = self.validate_context(context_version)
@@ -2523,11 +2576,29 @@ class AgentSyncService:
             "lessons": recent["lessons"],
         }
 
-    def audit_list(self, limit: int = 50) -> dict[str, Any]:
+    def audit_list(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        prefixes: list[str] | None = None,
+    ) -> dict[str, Any]:
         limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        where = ""
+        where_params: list[Any] = []
+        if prefixes is not None:
+            if not isinstance(prefixes, (list, tuple)):
+                raise ValueError("prefixes must be a list of action prefixes")
+            prefixes = [str(prefix) for prefix in prefixes if str(prefix)]
+            if prefixes:
+                where = " WHERE (" + " OR ".join("action LIKE ?" for _ in prefixes) + ")"
+                where_params = [prefix + "%" for prefix in prefixes]
+        total = int(
+            self.conn.execute(f"SELECT COUNT(*) AS n FROM audit_log{where}", where_params).fetchone()["n"]
+        )
         rows = self.conn.execute(
-            "SELECT id, at, actor, action, entity, detail_json FROM audit_log ORDER BY id DESC LIMIT ?",
-            (limit,),
+            f"SELECT id, at, actor, action, entity, detail_json FROM audit_log{where} ORDER BY id DESC LIMIT ? OFFSET ?",
+            (*where_params, limit, offset),
         ).fetchall()
         items = []
         for row in rows:
@@ -2541,7 +2612,14 @@ class AgentSyncService:
                     "detail": json_loads(row["detail_json"], {}),
                 }
             )
-        return {"items": items, "count": len(items)}
+        return {
+            "items": items,
+            "count": len(items),
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(items) < total,
+        }
 
     def status(self) -> dict[str, Any]:
         counts = {}

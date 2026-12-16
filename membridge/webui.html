@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>忆桥 MemoryBridge</title>
-<link rel="stylesheet" href="/static/codemirror/lib/codemirror.css">
 <style>
 /* Material 3-inspired tokens. Seed: calm teal. Light is the default. */
 :root{
@@ -150,6 +149,8 @@ a{color:var(--md-primary)}
   color:var(--md-on-surface-variant);font-size:12px;line-height:18px;white-space:pre-wrap}
 .item .actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .empty{padding:36px 16px;text-align:center;color:var(--md-on-surface-variant);border:1px dashed var(--md-outline-variant);border-radius:var(--radius-m)}
+.pager{display:flex;align-items:center;justify-content:center;gap:12px;padding:8px 0 0}
+.pager .tonal-btn{height:34px;padding:0 14px}
 .divider{height:1px;background:var(--md-outline-variant);margin:16px 0;border:0}
 /* dialog + snackbar */
 dialog{border:0;padding:0;border-radius:var(--radius-xl);background:var(--md-surface-container-high);color:var(--md-on-surface);
@@ -309,6 +310,7 @@ dialog::backdrop{background:rgba(0,0,0,.42)}
           <h2 class="section-title">活动</h2>
           <p class="section-sub">AI 通过 MCP 写入记忆、文档、技能、身份的记录；只读，用于审计和回看。</p>
           <div class="list" id="activityList" style="margin-top:16px"><div class="empty">加载中…</div></div>
+          <div class="pager" id="activityPager" hidden><span class="hint" id="activityInfo"></span><button class="tonal-btn" id="activityMore" hidden>加载更多</button></div>
         </div>
       </section>
 
@@ -319,6 +321,7 @@ dialog::backdrop{background:rgba(0,0,0,.42)}
             <div class="inline"><button class="filled-btn" data-action="new-memory">新建记忆</button><div class="search-field"><input id="memQuery" placeholder="搜索记忆……"></div><button class="tonal-btn" id="memSearch">搜索</button><button class="text-btn" id="memReload">全部</button></div>
           </div>
           <div class="list" id="memList" style="margin-top:16px"><div class="empty">加载中…</div></div>
+          <div class="pager" id="memPager" hidden><span class="hint" id="memInfo"></span><button class="tonal-btn" id="memMore" hidden>加载更多</button></div>
         </div>
       </section>
 
@@ -326,6 +329,7 @@ dialog::backdrop{background:rgba(0,0,0,.42)}
         <div class="card">
           <div class="inline" style="justify-content:space-between"><div><h2 class="section-title">文档</h2></div><div class="inline"><button class="filled-btn" data-action="new-doc">新建文档</button><button class="tonal-btn" data-action="upload-doc">上传 Markdown</button><button class="text-btn" id="docReload">刷新</button><input type="file" id="docUpload" accept=".md,.markdown,.txt" hidden></div></div>
           <div class="list" id="docList" style="margin-top:16px"><div class="empty">加载中…</div></div>
+          <div class="pager" id="docPager" hidden><span class="hint" id="docInfo"></span><button class="tonal-btn" id="docMore" hidden>加载更多</button></div>
         </div>
       </section>
 
@@ -333,6 +337,7 @@ dialog::backdrop{background:rgba(0,0,0,.42)}
         <div class="card">
           <div class="inline" style="justify-content:space-between"><div><h2 class="section-title">技能文件夹</h2></div><div class="inline"><button class="filled-btn" data-action="new-skill">新建技能</button><button class="tonal-btn" data-action="upload-skill">上传文件夹</button><button class="text-btn" id="skillReload">刷新</button><input type="file" id="skillFolder" webkitdirectory multiple hidden></div></div>
           <div class="list" id="skillList" style="margin-top:16px"><div class="empty">加载中…</div></div>
+          <div class="pager" id="skillPager" hidden><span class="hint" id="skillInfo"></span><button class="tonal-btn" id="skillMore" hidden>加载更多</button></div>
         </div>
       </section>
 
@@ -419,14 +424,6 @@ dialog::backdrop{background:rgba(0,0,0,.42)}
 <div class="snackbar" id="snackbar" role="status"></div>
 <dialog id="dialog"><div class="dialog-head"><h2 id="dialogTitle">详情</h2><button class="icon-btn small" id="dialogClose" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M18.3 5.71L12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.3 19.71 2.89 18.3 9.17 12 2.89 5.71 4.3 4.29l6.29 6.3 6.3-6.3 1.41 1.42z"/></svg></button></div><div class="dialog-body" id="dialogBody"></div></dialog>
 
-<script src="/static/codemirror/lib/codemirror.js"></script>
-<script src="/static/codemirror/mode/markdown.js"></script>
-<script src="/static/codemirror/mode/javascript.js"></script>
-<script src="/static/codemirror/mode/python.js"></script>
-<script src="/static/codemirror/mode/shell.js"></script>
-<script src="/static/codemirror/mode/xml.js"></script>
-<script src="/static/codemirror/mode/css.js"></script>
-<script src="/static/codemirror/mode/yaml.js"></script>
 <script>
 const $ = (s, root=document) => root.querySelector(s);
 const $$ = (s, root=document) => Array.from(root.querySelectorAll(s));
@@ -434,6 +431,31 @@ const state = {
   filterProject: '',
   ctx: null, status: null, identity: null, tab: 'overview', username: '', projects: [], memories: [],
 };
+const PAGE_SIZE = 20;
+const AUDIT_PREFIXES = ['memory.', 'doc.', 'skill.', 'identity.'];
+const paging = {
+  memory: {offset: 0, total: 0, loading: false, seq: 0, search: false},
+  docs: {offset: 0, total: 0, loading: false, seq: 0},
+  skills: {offset: 0, total: 0, loading: false, seq: 0},
+  activity: {offset: 0, total: 0, loading: false, seq: 0},
+};
+const PAGER_IDS = {
+  memory: {pager: 'memPager', info: 'memInfo', more: 'memMore'},
+  docs: {pager: 'docPager', info: 'docInfo', more: 'docMore'},
+  skills: {pager: 'skillPager', info: 'skillInfo', more: 'skillMore'},
+  activity: {pager: 'activityPager', info: 'activityInfo', more: 'activityMore'},
+};
+function updatePager(name){
+  const p = paging[name], ids = PAGER_IDS[name];
+  const pager = $('#'+ids.pager), info = $('#'+ids.info), more = $('#'+ids.more);
+  if(!pager) return;
+  const hasMore = p.total > p.offset;
+  pager.hidden = p.total === 0;
+  info.textContent = p.total ? `已显示 ${p.offset} / ${p.total}` : '';
+  more.hidden = !hasMore;
+  more.disabled = p.loading;
+  more.textContent = p.loading ? '加载中…' : '加载更多';
+}
 const titles = {
   overview:['概览','同一个 agent，换设备不重来'],
   memory:['记忆','AI 写入；按项目/条件查看'],
@@ -647,42 +669,125 @@ function memoryHTML(m){
     <div class="text">${esc(m.content)}</div>${rationale}${conditions}${quote}
     <div class="actions"><button class="text-btn" data-action="edit-memory" data-id="${esc(m.id)}">编辑</button><button class="text-btn" data-action="delete-memory" data-id="${esc(m.id)}">删除</button></div></div>`;
 }
-async function loadMemories(){
+async function loadMemories(append=false){
   if(!state.ctx) return;
+  const p=paging.memory;
+  if(append && p.loading) return;
   const q=$('#memQuery').value.trim();
   const f=scopeFilter(); const kwargs={scope:f.scope};
   if(f.projectId) kwargs.project_id=f.projectId;
-  const data=q
-    ? await rpc('memory_search',[state.ctx,q],{...kwargs,k:30,detail:'full'})
-    : await rpc('memory_list',[state.ctx],{...kwargs,status:'active',limit:100});
+  const offset=append?p.offset:0;
+  if(append && offset>=p.total) return;
+  const seq=++p.seq; p.loading=true;
+  const list=$('#memList');
+  if(!append){
+    p.offset=0; p.total=0; state.memories=[];
+    list.innerHTML='<div class="empty">加载中…</div>';
+    updatePager('memory');
+  }
+  try{
+    const data=q
+      ? await rpc('memory_search',[state.ctx,q],{...kwargs,k:PAGE_SIZE,offset,detail:'full'})
+      : await rpc('memory_list',[state.ctx],{...kwargs,status:'active',limit:PAGE_SIZE,offset});
+    if(seq!==p.seq) return;
+    const items=data.items||[];
+    p.offset=offset+items.length;
+    p.total=Number(data.total ?? p.offset);
+    state.memories=append?state.memories.concat(items):items;
+    const html=items.map(m=>memoryHTML(m)).join('');
+    if(append){ if(html) list.insertAdjacentHTML('beforeend',html); }
+    else list.innerHTML=html||'<div class="empty">没有匹配的记忆</div>';
+  }finally{
+    if(seq===p.seq){ p.loading=false; updatePager('memory'); }
+  }
+}
+function activityHTML(a){
+  return `<div class="item"><div class="row-meta"><span class="type">${esc(a.action)}</span><span class="hint">${esc((a.at||'').slice(0,16))} · ${esc(a.entity||'')}</span></div><div class="text">${esc(JSON.stringify(a.detail||{}))}</div></div>`;
+}
+async function loadRecentActivity(){
+  const data=await rpc('audit_list',[],{limit:3,prefixes:AUDIT_PREFIXES});
   const items=data.items||[];
-  state.memories=items;
-  $('#memList').innerHTML=items.length?items.map(m=>memoryHTML(m)).join(''):'<div class="empty">没有匹配的记忆</div>';
+  const overview=$('#ovActivityList');
+  if(overview) overview.innerHTML=items.length?items.map(a=>`<div class="item"><div class="row-meta"><span class="type">${esc(a.action)}</span><span class="hint">${esc((a.at||'').slice(0,16))}</span></div><div class="text">${esc(a.entity||'')}</div></div>`).join(''):'<div class="empty">还没有写入</div>';
 }
-async function loadActivity(){
-  const data=await rpc('audit_list',[],{limit:100});
-  const items=(data.items||[]).filter(a=>/^(memory|doc|skill|identity)\./.test(a.action));
-  const html=items.length?items.slice(0,50).map(a=>`<div class="item"><div class="row-meta"><span class="type">${esc(a.action)}</span><span class="hint">${esc((a.at||'').slice(0,16))} · ${esc(a.entity||'')}</span></div><div class="text">${esc(JSON.stringify(a.detail||{}))}</div></div>`).join(''):'<div class="empty">还没有写入</div>';
-  const target=$('#activityList'); if(target) target.innerHTML=html;
-  const overview=$('#ovActivityList'); if(overview) overview.innerHTML=items.slice(0,3).map(a=>`<div class="item"><div class="row-meta"><span class="type">${esc(a.action)}</span><span class="hint">${esc((a.at||'').slice(0,16))}</span></div><div class="text">${esc(a.entity||'')}</div></div>`).join('')||'<div class="empty">还没有写入</div>';
+async function loadActivity(append=false){
+  const p=paging.activity;
+  if(append && p.loading) return;
+  const offset=append?p.offset:0;
+  if(append && offset>=p.total) return;
+  const seq=++p.seq; p.loading=true;
+  const list=$('#activityList');
+  if(!append){ p.offset=0; p.total=0; list.innerHTML='<div class="empty">加载中…</div>'; updatePager('activity'); }
+  try{
+    const data=await rpc('audit_list',[],{limit:PAGE_SIZE,offset,prefixes:AUDIT_PREFIXES});
+    if(seq!==p.seq) return;
+    const items=data.items||[];
+    p.offset=offset+items.length;
+    p.total=Number(data.total ?? p.offset);
+    const html=items.map(a=>activityHTML(a)).join('');
+    if(append){ if(html) list.insertAdjacentHTML('beforeend',html); }
+    else list.innerHTML=html||'<div class="empty">还没有写入</div>';
+  }finally{
+    if(seq===p.seq){ p.loading=false; updatePager('activity'); }
+  }
 }
-async function loadDocs(){
+function docHTML(d){
+  return `<div class="item"><div class="row-meta"><span class="type">${d.project_id?'project':'global'}</span><span class="type">${esc(projectLabel(d.project_id))}</span><span class="hint">${esc(d.path)}</span></div><div class="text"><b>${esc(d.title)}</b></div><div class="hint" style="margin-top:6px">${esc(d.preview)}</div><div class="actions"><button class="text-btn" data-action="edit-doc" data-id="${esc(d.document_id)}">编辑</button><button class="text-btn" data-action="delete-doc" data-id="${esc(d.document_id)}">删除</button></div></div>`;
+}
+async function loadDocs(append=false){
   if(!state.ctx) return;
+  const p=paging.docs;
+  if(append && p.loading) return;
   const f=scopeFilter(); const kwargs={scope:f.scope};
   if(f.projectId) kwargs.project_id=f.projectId;
-  const data=await rpc('doc_list',[state.ctx],kwargs); const items=data.items||[];
-  $('#docList').innerHTML=items.length?items.map(d=>`<div class="item"><div class="row-meta"><span class="type">${d.project_id?'project':'global'}</span><span class="type">${esc(projectLabel(d.project_id))}</span><span class="hint">${esc(d.path)}</span></div><div class="text"><b>${esc(d.title)}</b></div><div class="hint" style="margin-top:6px">${esc(d.preview)}</div><div class="actions"><button class="text-btn" data-action="edit-doc" data-id="${esc(d.document_id)}">编辑</button><button class="text-btn" data-action="delete-doc" data-id="${esc(d.document_id)}">删除</button></div></div>`).join(''):'<div class="empty">没有文档</div>';
+  const offset=append?p.offset:0;
+  if(append && offset>=p.total) return;
+  const seq=++p.seq; p.loading=true;
+  const list=$('#docList');
+  if(!append){ p.offset=0; p.total=0; list.innerHTML='<div class="empty">加载中…</div>'; updatePager('docs'); }
+  try{
+    const data=await rpc('doc_list',[state.ctx],{...kwargs,limit:PAGE_SIZE,offset});
+    if(seq!==p.seq) return;
+    const items=data.items||[];
+    p.offset=offset+items.length;
+    p.total=Number(data.total ?? p.offset);
+    const html=items.map(d=>docHTML(d)).join('');
+    if(append){ if(html) list.insertAdjacentHTML('beforeend',html); }
+    else list.innerHTML=html||'<div class="empty">没有文档</div>';
+  }finally{
+    if(seq===p.seq){ p.loading=false; updatePager('docs'); }
+  }
 }
-async function loadSkills(){
+function skillHTML(s){
+  return `<div class="item"><div class="row-meta"><span class="type">folder</span><span class="type ${s.status==='validated'?'decision':'candidate'}">${esc(s.status)}</span><span class="type">${s.project_id?'project':'global'}</span><span class="hint">${esc(projectLabel(s.project_id))} · ${esc(s.file_count||1)} files</span></div><div class="text"><b>${esc(s.name)}</b></div><div class="quote">${esc(s.description||s.trigger||'')}</div><div class="actions"><button class="text-btn" data-action="read-skill" data-id="${esc(s.id)}">打开 / 编辑</button><button class="text-btn" data-action="delete-skill" data-id="${esc(s.id)}">删除</button></div></div>`;
+}
+async function loadSkills(append=false){
   if(!state.ctx) return;
+  const p=paging.skills;
+  if(append && p.loading) return;
   const f=scopeFilter(); const kwargs={scope:f.scope};
   if(f.projectId) kwargs.project_id=f.projectId;
-  const data=await rpc('skill_list',[state.ctx],kwargs); const items=data.items||[];
-  $('#skillList').innerHTML=items.length?items.map(s=>`<div class="item"><div class="row-meta"><span class="type">folder</span><span class="type ${s.status==='validated'?'decision':'candidate'}">${esc(s.status)}</span><span class="type">${s.project_id?'project':'global'}</span><span class="hint">${esc(projectLabel(s.project_id))} · ${esc(s.file_count||1)} files</span></div><div class="text"><b>${esc(s.name)}</b></div><div class="quote">${esc(s.description||s.trigger||'')}</div><div class="actions"><button class="text-btn" data-action="read-skill" data-id="${esc(s.id)}">打开 / 编辑</button><button class="text-btn" data-action="delete-skill" data-id="${esc(s.id)}">删除</button></div></div>`).join(''):'<div class="empty">还没有技能文件夹</div>';
+  const offset=append?p.offset:0;
+  if(append && offset>=p.total) return;
+  const seq=++p.seq; p.loading=true;
+  const list=$('#skillList');
+  if(!append){ p.offset=0; p.total=0; list.innerHTML='<div class="empty">加载中…</div>'; updatePager('skills'); }
+  try{
+    const data=await rpc('skill_list',[state.ctx],{...kwargs,limit:PAGE_SIZE,offset});
+    if(seq!==p.seq) return;
+    const items=data.items||[];
+    p.offset=offset+items.length;
+    p.total=Number(data.total ?? p.offset);
+    const html=items.map(s=>skillHTML(s)).join('');
+    if(append){ if(html) list.insertAdjacentHTML('beforeend',html); }
+    else list.innerHTML=html||'<div class="empty">还没有技能文件夹</div>';
+  }finally{
+    if(seq===p.seq){ p.loading=false; updatePager('skills'); }
+  }
 }
 async function loadTab(tab){
   try{
-    if(tab==='overview') await loadActivity();
+    if(tab==='overview') await loadRecentActivity();
     if(tab==='memory') await loadMemories();
     if(tab==='docs') await loadDocs();
     if(tab==='skills') await loadSkills();
@@ -713,7 +818,29 @@ function modeForPath(path){
   return {js:'javascript',mjs:'javascript',ts:'javascript',py:'python',sh:'shell',ps1:'shell',
     html:'xml',xml:'xml',css:'css',yml:'yaml',yaml:'yaml',json:'javascript'}[ext]||'markdown';
 }
-function makeEditor(textarea, mode='markdown'){
+let codeMirrorPromise=null;
+function loadCodeMirror(){
+  if(codeMirrorPromise) return codeMirrorPromise;
+  const loadScript=src=>new Promise((resolve,reject)=>{
+    const s=document.createElement('script');
+    s.src=src; s.onload=resolve;
+    s.onerror=()=>reject(new Error('CodeMirror 资源加载失败：'+src));
+    document.body.appendChild(s);
+  });
+  codeMirrorPromise=(async()=>{
+    const css=document.createElement('link');
+    css.rel='stylesheet'; css.href='/static/codemirror/lib/codemirror.css';
+    document.head.appendChild(css);
+    await loadScript('/static/codemirror/lib/codemirror.js');
+    await Promise.all([
+      'mode/markdown.js','mode/javascript.js','mode/python.js','mode/shell.js',
+      'mode/xml.js','mode/css.js','mode/yaml.js'
+    ].map(f=>loadScript('/static/codemirror/'+f)));
+  })().catch(err=>{ codeMirrorPromise=null; throw err; });
+  return codeMirrorPromise;
+}
+async function makeEditor(textarea, mode='markdown'){
+  await loadCodeMirror();
   cm=CodeMirror.fromTextArea(textarea,{lineNumbers:true,lineWrapping:true,mode,indentUnit:2,tabSize:2});
   return cm;
 }
@@ -767,7 +894,7 @@ async function openDocForm(id){
     <div class="field"><label for="fdContent">内容</label><textarea id="fdContent" rows="12">${esc(doc.content||'')}</textarea></div>
     <div class="inline"><button class="filled-btn" id="fdSave">保存</button>${id?'<button class="text-btn" id="fdDelete">删除</button>':''}<span class="hint" id="fdState"></span></div>
   </div>`);
-  makeEditor($('#fdContent'),'markdown');
+  await makeEditor($('#fdContent'),'markdown');
   $('#fdScope').onchange=()=>{ $('#fdProject').disabled=$('#fdScope').value==='global'; };
   $('#fdSave').onclick=async()=>{
     try{
@@ -809,7 +936,7 @@ async function openSkill(id){
   </div>`);
   let currentPath='SKILL.md';
   if(!files.some(f=>f.path==='SKILL.md') && files.length) currentPath=files[0].path;
-  makeEditor($('#skillText'),modeForPath(currentPath));
+  await makeEditor($('#skillText'),modeForPath(currentPath));
   const loadFile=async(path)=>{
     const file=await rpc('skill_file',[state.ctx,id,path]);
     currentPath=path; $('#skillPath').textContent=path;
@@ -1002,6 +1129,24 @@ document.addEventListener('click',async e=>{
     if(action==='new-skill'){ openNewSkill(); }
   }catch(err){ snack(String(err.message),'err'); }
 });
+
+const moreLoaders = {
+  memory: ()=>loadMemories(true),
+  docs: ()=>loadDocs(true),
+  skills: ()=>loadSkills(true),
+  activity: ()=>loadActivity(true),
+};
+for(const [name, ids] of Object.entries(PAGER_IDS)){
+  const more = $('#'+ids.more);
+  if(more) more.addEventListener('click', ()=>moreLoaders[name]().catch(e=>snack(String(e.message),'err')));
+  const pager = $('#'+ids.pager);
+  if(pager && 'IntersectionObserver' in window){
+    const io = new IntersectionObserver(entries=>{
+      if(entries.some(en=>en.isIntersecting)) moreLoaders[name]().catch(e=>snack(String(e.message),'err'));
+    }, {rootMargin: '300px'});
+    io.observe(pager);
+  }
+}
 
 // boot
 initTheme();

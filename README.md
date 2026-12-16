@@ -284,6 +284,10 @@ http://HUB_IP:8787/
 
 页面是单文件 HTML/CSS/JS，由 Hub 直接提供，不需要 Node 构建，也不依赖外部 CDN。
 
+- 列表按 20 条分页；滚动到底部或点击「加载更多」时按 `limit/offset` 追加下一页，接口返回 `total` / `has_more`。
+- 记忆搜索同样支持 `offset` 分页；活动列表支持 `prefixes` 过滤。
+- CodeMirror 在首次打开文档/技能编辑器时才加载，首屏不再下载约 400KB 的编辑器脚本。
+
 ## Docker 部署
 
 ```bash
