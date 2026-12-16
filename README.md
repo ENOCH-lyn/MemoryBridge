@@ -23,6 +23,8 @@
 
 ## 60 秒跑起来
 
+以下命令以 PowerShell 为例；Linux/macOS 请把 `python` 换成 `python3`。
+
 ```powershell
 cd C:\path\to\MemoryBridge
 python -m membridge --db .\membridge.db seed
@@ -425,20 +427,28 @@ tests/
 ## 当前限制（下一阶段）
 
 - **远程是 proxy + Hub**：本地 MCP proxy 连 HTTP Hub，不是原生 MCP streamable HTTP；Hub 是中心 SQLite 单点。
-- **Hub 安全**：只有 Bearer token，没有账号/TLS；公网必须放在 Tailscale / Cloudflare Tunnel / Caddy 之后。
+- **Hub 安全**：支持账号登录会话、每设备 API token、静态服务 token、登录限速与基础安全响应头；TLS 由 Caddy / Cloudflare Tunnel / Tailscale 等反向代理终止。公网部署请设置 `MEMBRIDGE_COOKIE_SECURE=1`、`MEMBRIDGE_TRUST_PROXY=1`，并立即修改默认 admin 密码。
 - **没有服务端 LLM 抽取**：这是设计选择；AI 客户端自己判断何时调用 `memory_write`，服务端只校验 topic/scope/rationale/conditions。
 - **没有候选/批准**：这是设计选择，不是缺失；写入直接 active，靠 topic + scope + rationale + conditions + audit 保证可治理。
 - **向量检索已接（0.3.0）**：SQLite FTS5（BM25）+ model2vec 语义向量，分数融合后按显著度调制；没有本地模型时回退 hash 向量（等同纯词法），`status.embedder` 可确认当前实际走的哪一档。
 - **没有 op log / 字段级冲突**：软删除有墓碑，但 Hub 模式下并发写同一记忆是最后写入生效；导入是 `INSERT OR IGNORE`。
 - **技能晋升未做审核 UI**：文件夹安装/读取已做，candidate → validated 的晋升仍靠 CLI/工具。
 
-## 测试
+## 测试与开发
 
-```powershell
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
+python -m pip install -e ".[dev]"
 python -X utf8 -m unittest discover -s tests -v
+ruff check .
+python -m build
 ```
 
-当前 67 个测试覆盖：bootstrap、Gate、中文检索、项目隔离、项目 key（路径/ git remote/标记文件）、项目软删除、context 失效、猫娘人格、文档/文件夹技能、反馈、导出导入、MCP initialize/tools/bootstrap、跨进程复用 context、HTTP Hub、RemoteService、MCP proxy、鉴权、远程 memory_write、Web UI/health、文件夹技能/路径安全、memory_write 直接 active/topic upsert/scope/rationale、identity_update/audit、project_list/跨项目搜索/global 注入、文档跨项目、默认 admin 强制改密/会话/API token/用户名修改/静态 token 兼容、注入预算与紧凑行（id/topic/type/content/age_days）、`include` 可选段、`memory_get` 及其 scope、检索 `strength` 三态与 `min_score`、`detail=full`。
+当前 73 个测试覆盖：bootstrap、Gate、中文检索、项目隔离、项目 key（路径/ git remote/标记文件）、项目软删除、context 失效、猫娘人格、文档/文件夹技能、反馈、导出导入、MCP initialize/tools/bootstrap、跨进程复用 context、HTTP Hub、RemoteService、MCP proxy、鉴权、远程 memory_write、Web UI/health、文件夹技能/路径安全、memory_write 直接 active/topic upsert/scope/rationale、identity_update/audit、project_list/跨项目搜索/global 注入、文档跨项目、默认 admin 强制改密/会话/API token/用户名修改/静态 token 兼容、注入预算与紧凑行（id/topic/type/content/age_days）、`include` 可选段、`memory_get` 及其 scope、检索 `strength` 三态与 `min_score`、`detail=full`、列表与搜索分页、静态资源缓存与版本响应头。
+
+GitHub Actions 在 Python 3.11–3.13 上运行测试、Ruff、构建发行包和 Docker 镜像。详见 [CONTRIBUTING.md](CONTRIBUTING.md)、[SECURITY.md](SECURITY.md) 和 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 文档
 
@@ -450,8 +460,12 @@ python -X utf8 -m unittest discover -s tests -v
 - [MVP 实现说明](doc/设计/MemoryBridge-MVP实现.md)
 - [12 周实施计划](doc/计划/MemoryBridge-12周实施计划.md)
 - [文档索引](doc/README.md)
+- [开源项目审计 2026-12-16](doc/验收/MemoryBridge-开源项目审计-2026-12-16.md)
+- [贡献指南](CONTRIBUTING.md)
+- [安全策略](SECURITY.md)
+- [变更日志](CHANGELOG.md)
 - [AI 协作规范](AGENTS.md)
 
 ## 许可
 
-待定；当前建议 Apache-2.0，需与课程要求确认后写入 `LICENSE`。
+本项目采用 [Apache License 2.0](LICENSE) 许可。第三方组件（内置 CodeMirror 5）的许可信息见 [NOTICE](NOTICE) 和 `membridge/static/codemirror/LICENSE`。

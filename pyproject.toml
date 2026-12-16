@@ -1,22 +1,46 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "membridge"
-version = "0.3.0"
+version = "0.4.1"
 description = "Portable agent identity, memory and capability sync over MCP"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "MemoryBridge contributors" }]
+keywords = ["mcp", "memory", "agents", "sqlite", "self-hosted"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+    "Topic :: Software Development :: Libraries",
+    "Topic :: System :: Systems Administration",
+]
 dependencies = []
+
+[project.optional-dependencies]
+dev = ["build>=1.2", "ruff>=0.6"]
 
 [project.scripts]
 membridge = "membridge.cli:main"
 mb = "membridge.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/enoch-lyn/memorybridge"
+Repository = "https://github.com/enoch-lyn/memorybridge"
+Issues = "https://github.com/enoch-lyn/memorybridge/issues"
+Documentation = "https://github.com/enoch-lyn/memorybridge/tree/main/doc"
+
 [tool.setuptools]
-packages = ["membridge"]
+packages = ["membridge", "membridge.static", "membridge.static.codemirror", "membridge.static.codemirror.lib", "membridge.static.codemirror.mode"]
 
 [tool.setuptools.package-data]
 membridge = [
@@ -25,3 +49,10 @@ membridge = [
     "static/codemirror/lib/*",
     "static/codemirror/mode/*",
 ]
+
+[tool.ruff]
+target-version = "py311"
+exclude = ["membridge/static", "tmp"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]

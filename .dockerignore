@@ -10,5 +10,6 @@ __pycache__/
 .pytest_cache/
 tests/
 doc/
+.github/
 .pytest_cache/
 .env

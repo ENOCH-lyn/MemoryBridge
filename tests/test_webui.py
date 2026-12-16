@@ -7,6 +7,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 
+from membridge import __version__
 from membridge.remote import create_hub
 from membridge.seed import seed as seed_data
 from membridge.service import AgentSyncService
@@ -48,6 +49,15 @@ class WebUITest(unittest.TestCase):
         request = urllib.request.Request(f"http://127.0.0.1:{self.port}/health", method="HEAD")
         with urllib.request.urlopen(request, timeout=5) as response:
             self.assertEqual(response.status, 200)
+
+    def test_static_cache_and_server_header(self) -> None:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{self.port}/static/codemirror/lib/codemirror.js", timeout=5
+        ) as response:
+            self.assertIn("max-age", response.headers.get("Cache-Control", ""))
+            self.assertIn(__version__, response.headers.get("Server", ""))
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/", timeout=5) as response:
+            self.assertEqual(response.headers.get("Cache-Control"), "no-store")
 
 
 if __name__ == "__main__":

@@ -1,12 +1,15 @@
 # MemoryBridge 文档索引
 
-更新：2026-10-22。MVP 已可运行（MCP stdio + HTTP Hub + 本地 proxy + 文件夹技能 + 账号鉴权 + UI 新建/编辑/删除）；向量检索、冲突合并未完成。产品基线以[产品需求文档](需求/MemoryBridge-产品需求文档.md)为准；调研结论中的竞品性能多为厂商自报，未独立复现。
+更新：2026-12-16。当前 0.4.1：MCP stdio + HTTP Hub + 远程 proxy + 账号登录/API token + Web 控制台（列表分页与懒加载）+ 文件夹技能 + 混合检索已可运行；op log / 字段级冲突、服务端 LLM 抽取仍在后续阶段。当前 73 个测试。产品基线以[产品需求文档](需求/MemoryBridge-产品需求文档.md)为准；调研结论中的竞品性能多为厂商自报，未独立复现。
 
 ## 文档地图
 
 | 类别 | 文档 | 用途 | 状态 |
 |---|---|---|---|
 | 协作 | [AGENTS.md](../AGENTS.md) | AI 行为、事实来源、Git 与验证约束 | 现行 |
+| 协作 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 开发环境、测试、提交与贡献约定 | 现行 |
+| 协作 | [SECURITY.md](../SECURITY.md) | 安全报告渠道与部署安全清单 | 现行 |
+| 发布 | [CHANGELOG.md](../CHANGELOG.md) | 版本变更记录 | 0.4.1 |
 | 需求 | [产品需求文档](需求/MemoryBridge-产品需求文档.md) | 定位、用户、功能/非功能、数据模型、API/MCP、同步、安全、评测、实施计划 | v1.0 |
 | 调研 | [调研与可行性](调研/MemoryBridge-调研与可行性.md) | 竞品矩阵、学术脉络、可行性评分、ADR、Go/No-Go | 完成 |
 | 调研 | [开源复用调研](调研/MemoryBridge-开源复用调研.md) | 10 个开源项目的复用评估、MCP 协议约束、四条路线与 spike | v0.1 |
@@ -15,6 +18,7 @@
 | 设计 | [MVP 实现说明](设计/MemoryBridge-MVP实现.md) | 数据模型、Bootstrap Gate、检索、MCP 协议与限制 | v0.1 |
 | 验收 | [AI 直接写入 / 隔离 Claude/Codex 验收](验收/MemoryBridge-自动化验收.md) | 隔离 Claude/Codex + 真实 LLM 通过 MCP 写记忆/改身份；项目隔离/全局注入；33 测试 | 2026-10-21 |
 | 审计 | [部署前审计](验收/MemoryBridge-部署前审计.md) | 安全/功能/易用性/UI/部署；Go/No-Go 与公网清单 | 2026-10-22 |
+| 审计 | [开源项目审计 2026-12-16](验收/MemoryBridge-开源项目审计-2026-12-16.md) | 按开源仓库标准审计、评分、问题修复与剩余项 | 2026-12-16 |
 | 部署 | [公网部署记录 2026-10-22](验收/MemoryBridge-公网部署-2026-10-22.md) | `mcp.enoch.host`、OpenResty、systemd、验证结果与边界 | 2026-10-22 |
 | 计划 | [12 周实施计划](计划/MemoryBridge-12周实施计划.md) | 里程碑、门槛、分工、预算、交付物 | 规划 |
 

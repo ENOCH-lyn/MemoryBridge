@@ -109,7 +109,7 @@ ALLOWED_METHODS = {
 
 
 class HubHandler(BaseHTTPRequestHandler):
-    server_version = "MemoryBridgeHub/0.2"
+    server_version = f"MemoryBridgeHub/{__version__}"
     protocol_version = "HTTP/1.1"
     db_path = ""
     token = ""
@@ -126,11 +126,19 @@ class HubHandler(BaseHTTPRequestHandler):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self._send_body(status, body, "application/json; charset=utf-8", cookie=cookie)
 
-    def _send_body(self, status: int, body: bytes, content_type: str, *, cookie: str | None = None) -> None:
+    def _send_body(
+        self,
+        status: int,
+        body: bytes,
+        content_type: str,
+        *,
+        cookie: str | None = None,
+        cache_control: str = "no-store",
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache_control)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -164,7 +172,7 @@ class HubHandler(BaseHTTPRequestHandler):
         if not safe.is_file():
             return False
         content_type = STATIC_TYPES.get(safe.suffix.lower(), "application/octet-stream")
-        self._send_body(200, safe.read_bytes(), content_type)
+        self._send_body(200, safe.read_bytes(), content_type, cache_control="public, max-age=86400")
         return True
 
     # ------------------------------------------------------------------

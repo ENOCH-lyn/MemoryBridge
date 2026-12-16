@@ -10,7 +10,7 @@ import sqlite3
 import configparser
 import shutil
 from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterable
 from urllib.parse import urlparse
 
@@ -552,8 +552,15 @@ class AgentSyncService:
         if remote:
             return self._normalize_remote(remote)
         # The key must be stable across devices; the display name is not.
-        base = Path(normalized).name or normalized
-        return "name:" + base.strip().lower()
+        # A Linux hub can be handed Windows paths by a remote client; pathlib
+        # would keep the backslashes, and a trailing backslash would change the
+        # basename.  Parse Windows spelling explicitly so the same project keeps
+        # one key regardless of how the client spelled its path.
+        if re.match(r"^[A-Za-z]:[\\/]", normalized) or normalized.startswith("\\\\"):
+            base = PureWindowsPath(normalized).name
+        else:
+            base = Path(normalized).name
+        return "name:" + (base or normalized).strip().lower()
 
     @staticmethod
     def _project_dict(row: Any) -> dict[str, Any]:
@@ -1477,7 +1484,6 @@ class AgentSyncService:
             ],
             k=60,
         )
-        max_lex = max((score for _, score in lex), default=0.0) or 1.0
         max_rrf = max(fused.values(), default=0.0) or 1.0
 
         query_norm = (query or "").strip().lower()
@@ -2286,7 +2292,7 @@ class AgentSyncService:
         project_id: str | None = None,
         status: str | None = None,
     ) -> dict[str, Any]:
-        session = self.validate_context(context_version)
+        self.validate_context(context_version)
         # Skills are portable capabilities: global by default. Pass project_id
         # explicitly for a skill that only makes sense inside one repository.
         target = project_id if project_id is not None else None

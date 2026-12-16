@@ -125,7 +125,7 @@ memory_write(ctx, content, topic, type, scope="project",
 
 | 场景 | 写入 | 读取时机 |
 |---|---|---|
-| 用户级偏好、称呼、UI/输出风格 | `memory_write(scope=global, pinned=true)` | 每次 bootstrap 自动注入，最多默认 20 条 |
+| 用户级偏好、称呼、UI/输出风格 | `memory_write(scope=global, pinned=true)` | 每次 bootstrap 自动注入，默认最多 12 条（上限 50，可用 MEMBRIDGE_BOOTSTRAP_MEMORY_LIMIT 调整） |
 | 项目决策/教训/约定 | `memory_write(scope=project, rationale, conditions)` | 当前 project bootstrap 自动注入 + search |
 | 完整设计/ADR/规范/长笔记 | `doc_add(path, content)` | 不自动注入；`doc_search` 返回 snippet，再 `doc_read` |
 | 长文档的核心结论必须每次记得 | doc + 一条短 memory 指针 | memory 自动；全文按需读 |

@@ -146,8 +146,8 @@ class SanitizeAndBackupTest(unittest.TestCase):
         old_keep = os.environ.get("MEMBRIDGE_BACKUP_KEEP")
         os.environ["MEMBRIDGE_BACKUP_KEEP"] = "2"
         try:
-            first = self.svc.memory_backup(self.ctx)
-            second = self.svc.memory_backup(self.ctx)
+            self.svc.memory_backup(self.ctx)
+            self.svc.memory_backup(self.ctx)
             third = self.svc.memory_backup(self.ctx)
         finally:
             if old_keep is None:

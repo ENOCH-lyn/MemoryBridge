@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from .db import json_dumps, utcnow
 from .service import AgentSyncService
 
 
