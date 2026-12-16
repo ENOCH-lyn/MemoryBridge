@@ -58,7 +58,19 @@ LOGIN_LIMIT = 5
 #: across every project (scope="all"), so opening or deleting one must not fail
 #: with "document is outside the current scope".  MCP clients (api/static tokens)
 #: are untouched — for them scope is the agent's recall boundary.
-ADMIN_SCOPE_METHODS = {"doc_read", "doc_delete"}
+ADMIN_SCOPE_METHODS = {
+    "doc_read",
+    "doc_delete",
+    "memory_update",
+    "memory_delete",
+    "memory_archive",
+    "memory_restore",
+    "skill_get",
+    "skill_file",
+    "skill_save_file",
+    "skill_delete",
+    "skill_delete_file",
+}
 
 ALLOWED_METHODS = {
     "bootstrap",

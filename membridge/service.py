@@ -61,7 +61,7 @@ class GateError(Exception):
 def tokenize(text: str) -> list[str]:
     """Tokenize English words and CJK bigrams.
 
-    FTS5's default tokenizer does not segment Chinese well, and the MVP dataset
+    FTS5's default tokenizer does not segment Chinese well, and the dataset
     is small enough for Python scoring.  English words and CJK bigrams cover the
     common cases without an embedding dependency.
     """
@@ -878,6 +878,18 @@ class AgentSyncService:
             "updated_at": row["updated_at"],
         }
 
+    @staticmethod
+    def _scope_allows(session: dict[str, Any], project_id: str | None, scope: str) -> bool:
+        if scope not in {"auto", "project", "global", "all"}:
+            raise ValueError("scope must be auto, project, global or all")
+        if scope == "all":
+            return True
+        if scope == "global":
+            return project_id is None
+        if scope == "project":
+            return project_id is not None and project_id == session["project_id"]
+        return project_id in {session["project_id"], None}
+
     def _find_duplicate(
         self,
         project_id: str | None,
@@ -1464,7 +1476,20 @@ class AgentSyncService:
                     ).fetchone()
                     historical[oid] = revision["content"] if revision else row["content"]
         if not candidates:
-            return {"query": query, "scope": scope, "project_id": selected, "items": [], "count": 0, "as_of": as_of}
+            return {
+                "query": query,
+                "scope": scope,
+                "project_id": selected,
+                "items": [],
+                "count": 0,
+                "total": 0,
+                "limit": max(1, min(int(k), 50)),
+                "offset": max(0, int(offset)),
+                "has_more": False,
+                "strength": "none",
+                "hint": SEARCH_HINT_NONE,
+                "as_of": as_of,
+            }
 
         lex = [(oid, score) for oid, score in R.bm25_ranking(self.conn, query, "memory", limit=300) if oid in candidates]
         vectors = R.load_vectors(self.conn, "memory", list(candidates), model=self.embedder.model)
@@ -1700,13 +1725,14 @@ class AgentSyncService:
         content: str | None = None,
         confidence: float | None = None,
         importance: int | None = None,
+        scope: str = "auto",
     ) -> dict[str, Any]:
         session = self.validate_context(context_version)
         row = self.conn.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
         if row is None:
             raise ValueError(f"unknown memory_id: {memory_id}")
-        if row["project_id"] not in {session["project_id"], None}:
-            raise ValueError("memory is outside the current project scope")
+        if not self._scope_allows(session, row["project_id"], scope):
+            raise ValueError("memory is outside the current scope; pass scope='all' to operate across projects")
         if row["status"] == "deleted":
             raise ValueError("memory is deleted")
         new_content = content.strip() if content is not None else row["content"]
@@ -1731,13 +1757,13 @@ class AgentSyncService:
         self.conn.commit()
         return {"memory_id": memory_id, "version": row["version"] + 1, "previous_version": row["version"], "sanitized": sanitized_hits}
 
-    def memory_delete(self, context_version: str, memory_id: str) -> dict[str, Any]:
+    def memory_delete(self, context_version: str, memory_id: str, *, scope: str = "auto") -> dict[str, Any]:
         session = self.validate_context(context_version)
         row = self.conn.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
         if row is None:
             raise ValueError(f"unknown memory_id: {memory_id}")
-        if row["project_id"] not in {session["project_id"], None}:
-            raise ValueError("memory is outside the current project scope")
+        if not self._scope_allows(session, row["project_id"], scope):
+            raise ValueError("memory is outside the current scope; pass scope='all' to operate across projects")
         if row["status"] == "deleted":
             return {"memory_id": memory_id, "status": "deleted", "already": True}
         self.conn.execute(
@@ -1753,13 +1779,20 @@ class AgentSyncService:
     # ------------------------------------------------------------------
     # lifecycle: archive / restore / maintenance
     # ------------------------------------------------------------------
-    def memory_archive(self, context_version: str, memory_id: str, *, reason: str = "manual") -> dict[str, Any]:
+    def memory_archive(
+        self,
+        context_version: str,
+        memory_id: str,
+        *,
+        reason: str = "manual",
+        scope: str = "auto",
+    ) -> dict[str, Any]:
         session = self.validate_context(context_version)
         row = self.conn.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
         if row is None:
             raise ValueError(f"unknown memory_id: {memory_id}")
-        if row["project_id"] not in {session["project_id"], None}:
-            raise ValueError("memory is outside the current project scope")
+        if not self._scope_allows(session, row["project_id"], scope):
+            raise ValueError("memory is outside the current scope; pass scope='all' to operate across projects")
         if row["status"] == "archived":
             return {"memory_id": memory_id, "status": "archived", "already": True}
         now = utcnow()
@@ -1775,13 +1808,13 @@ class AgentSyncService:
         self.conn.commit()
         return {"memory_id": memory_id, "status": "archived", "reason": reason}
 
-    def memory_restore(self, context_version: str, memory_id: str) -> dict[str, Any]:
+    def memory_restore(self, context_version: str, memory_id: str, *, scope: str = "auto") -> dict[str, Any]:
         session = self.validate_context(context_version)
         row = self.conn.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
         if row is None:
             raise ValueError(f"unknown memory_id: {memory_id}")
-        if row["project_id"] not in {session["project_id"], None}:
-            raise ValueError("memory is outside the current project scope")
+        if not self._scope_allows(session, row["project_id"], scope):
+            raise ValueError("memory is outside the current scope; pass scope='all' to operate across projects")
         if row["status"] == "active":
             return {"memory_id": memory_id, "status": "active", "already": True}
         now = utcnow()
@@ -2462,26 +2495,26 @@ class AgentSyncService:
             "has_more": offset + len(page_items) < total,
         }
 
-    def skill_get(self, context_version: str, skill_id: str) -> dict[str, Any]:
+    def skill_get(self, context_version: str, skill_id: str, *, scope: str = "auto") -> dict[str, Any]:
         session = self.validate_context(context_version)
         row = self.conn.execute("SELECT * FROM skills WHERE id = ?", (skill_id,)).fetchone()
         if row is None:
             raise ValueError(f"unknown skill: {skill_id}")
-        if row["project_id"] not in {session["project_id"], None}:
-            raise ValueError("skill is outside the current project scope")
+        if not self._scope_allows(session, row["project_id"], scope):
+            raise ValueError("skill is outside the current scope; pass scope='all' to operate across projects")
         result = self._skill_dict(row)
         result["files"] = self._skill_files(skill_id)
         skill_md = self._skill_dir(skill_id) / "SKILL.md"
         result["skill_md"] = skill_md.read_text(encoding="utf-8") if skill_md.exists() else ""
         return result
 
-    def skill_file(self, context_version: str, skill_id: str, path: str) -> dict[str, Any]:
+    def skill_file(self, context_version: str, skill_id: str, path: str, *, scope: str = "auto") -> dict[str, Any]:
         session = self.validate_context(context_version)
         row = self.conn.execute("SELECT * FROM skills WHERE id = ?", (skill_id,)).fetchone()
         if row is None:
             raise ValueError(f"unknown skill: {skill_id}")
-        if row["project_id"] not in {session["project_id"], None}:
-            raise ValueError("skill is outside the current project scope")
+        if not self._scope_allows(session, row["project_id"], scope):
+            raise ValueError("skill is outside the current scope; pass scope='all' to operate across projects")
         safe = self._safe_skill_path(path)
         target = self._skill_dir(skill_id) / safe
         if not target.exists() or not target.is_file():
@@ -2496,13 +2529,14 @@ class AgentSyncService:
         skill_id: str,
         path: str,
         content: str,
+        scope: str = "auto",
     ) -> dict[str, Any]:
         session = self.validate_context(context_version)
         row = self.conn.execute("SELECT * FROM skills WHERE id = ?", (skill_id,)).fetchone()
         if row is None:
             raise ValueError(f"unknown skill: {skill_id}")
-        if row["project_id"] not in {session["project_id"], None}:
-            raise ValueError("skill is outside the current project scope")
+        if not self._scope_allows(session, row["project_id"], scope):
+            raise ValueError("skill is outside the current scope; pass scope='all' to operate across projects")
         files: dict[str, str] = {}
         for item in self._skill_files(skill_id):
             target = self._skill_dir(skill_id) / item["path"]
@@ -2521,13 +2555,13 @@ class AgentSyncService:
         )
         return result
 
-    def skill_delete(self, context_version: str, skill_id: str) -> dict[str, Any]:
+    def skill_delete(self, context_version: str, skill_id: str, *, scope: str = "auto") -> dict[str, Any]:
         session = self.validate_context(context_version)
         row = self.conn.execute("SELECT * FROM skills WHERE id = ?", (skill_id,)).fetchone()
         if row is None:
             raise ValueError(f"unknown skill: {skill_id}")
-        if row["project_id"] not in {session["project_id"], None}:
-            raise ValueError("skill is outside the current project scope")
+        if not self._scope_allows(session, row["project_id"], scope):
+            raise ValueError("skill is outside the current scope; pass scope='all' to operate across projects")
         self.conn.execute("DELETE FROM skills WHERE id = ?", (skill_id,))
         self._audit("skill.delete", skill_id, {"project_id": row["project_id"], "name": row["name"]})
         self.conn.commit()
@@ -2536,13 +2570,13 @@ class AgentSyncService:
             shutil.rmtree(target)
         return {"skill_id": skill_id, "deleted": True}
 
-    def skill_delete_file(self, context_version: str, skill_id: str, path: str) -> dict[str, Any]:
+    def skill_delete_file(self, context_version: str, skill_id: str, path: str, *, scope: str = "auto") -> dict[str, Any]:
         session = self.validate_context(context_version)
         row = self.conn.execute("SELECT * FROM skills WHERE id = ?", (skill_id,)).fetchone()
         if row is None:
             raise ValueError(f"unknown skill: {skill_id}")
-        if row["project_id"] not in {session["project_id"], None}:
-            raise ValueError("skill is outside the current project scope")
+        if not self._scope_allows(session, row["project_id"], scope):
+            raise ValueError("skill is outside the current scope; pass scope='all' to operate across projects")
         safe = self._safe_skill_path(path)
         if safe == "SKILL.md":
             raise ValueError("SKILL.md cannot be deleted; edit it instead")

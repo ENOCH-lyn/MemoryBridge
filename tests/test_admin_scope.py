@@ -32,10 +32,32 @@ class AdminScopeTest(unittest.TestCase):
         # bootstrapped without a project, which is exactly what the console does.
         project = svc.ensure_project("/srv/other-project")
         self.project_id = project["id"]
+        self.ctx = svc.bootstrap(project_path="/srv/other-project")["context_version"]
         self.doc = svc.doc_add(
-            svc.bootstrap(project_path="/srv/other-project")["context_version"],
+            self.ctx,
             path="docs/other.md",
             content="# other project doc",
+        )
+        self.memory = svc.memory_write(
+            self.ctx,
+            "Other project uses SQLite for its own data.",
+            type="decision",
+            topic="decision.other",
+            scope="project",
+            project_id=self.project_id,
+            rationale="A different project must not become the global default.",
+        )
+        self.skill = svc.skill_install(
+            self.ctx,
+            files={
+                "SKILL.md": (
+                    "---\nname: Other project skill\ndescription: A skill for another project\n"
+                    "---\n\n# Other project skill\n"
+                )
+            },
+            name="Other project skill",
+            project_id=self.project_id,
+            status="validated",
         )
         # seed() already creates `admin` with must_change_password=1; give the
         # test a known password and skip the forced rotation.
@@ -99,6 +121,40 @@ class AdminScopeTest(unittest.TestCase):
         self.assertEqual(status, 200, body)
         self.assertTrue(body["ok"], body)
         self.assertTrue(body["result"]["deleted"])
+
+    def test_console_deletes_cross_project_memory(self) -> None:
+        cookie = self._login()
+        ctx = self._ctx(cookie)
+        status, body, _ = self._post(
+            "/rpc", {"method": "memory_delete", "args": [ctx, self.memory["memory_id"]]}, cookie
+        )
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["ok"], body)
+        self.assertEqual(body["result"]["status"], "deleted")
+
+    def test_console_opens_and_saves_cross_project_skill(self) -> None:
+        cookie = self._login()
+        ctx = self._ctx(cookie)
+        skill_id = self.skill["skill_id"]
+        status, body, _ = self._post("/rpc", {"method": "skill_get", "args": [ctx, skill_id]}, cookie)
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["ok"], body)
+        self.assertEqual(body["result"]["project_id"], self.project_id)
+
+        status, body, _ = self._post(
+            "/rpc",
+            {"method": "skill_save_file", "args": [ctx, skill_id, "SKILL.md"], "kwargs": {"content": "# edited\n"}},
+            cookie,
+        )
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["ok"], body)
+
+        status, body, _ = self._post(
+            "/rpc", {"method": "skill_file", "args": [ctx, skill_id, "SKILL.md"]}, cookie
+        )
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["ok"], body)
+        self.assertEqual(body["result"]["content"], "# edited\n")
 
     def test_api_token_still_honours_agent_scope(self) -> None:
         cookie = self._login()
